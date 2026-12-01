@@ -62,4 +62,5 @@ source /opt/opencode/env.sh           # PATH + 关闭联网检查等环境
 - `$TMPDIR` 必须可写且**可执行**（二进制解压内嵌原生件）；若 /tmp noexec，`export TMPDIR=…`。
 - 无外网属预期：更新检查/云端目录已关闭；websearch/webfetch/remote MCP/升级不可用；LSP 为 v2 未实现。
 - 额外 npm 插件：级别2 机器可用 `.npmrc`/`NPM_CONFIG_REGISTRY` 指向内网镜像后 `opencode plugin add <pkg>`。
-- Windows 包为 zip：资源管理器直接解压即可。
+- Windows 包为 zip：资源管理器直接解压即可；脚本为 PowerShell 对应物（`install.ps1` / `env.ps1` / `seed.ps1`，用法见包内说明与 README）：
+  解压 → `cd` 进目录 → `. .\env.ps1` → `.\seed.ps1`。受限执行策略时用 `powershell -ExecutionPolicy Bypass -File .\seed.ps1`，不要为此改全局策略。Windows 侧尚未实测（unverified）。
