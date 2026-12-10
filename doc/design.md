@@ -80,11 +80,11 @@ npm 种子键规则（复现 `npm.ts:84`）：config 写 `pkg` → 键 `<pkg>@la
 
 | 插件 | spec 写法 | default | 实测 |
 |---|---|---|---|
-| oh-my-opencode-slim | `oh-my-opencode-slim` | on | ✅ 加载成功（2.3.0） |
-| billion-context | `billion-context` | on | ✅ 0.1.213+ 加载成功（opencode-native 入口；acp 的 v2 继任者） |
-| opencode-auto-permissions | `opencode-auto-permissions` | on | ✅ npm 注册表件 0.2.16+（零运行时依赖）；ask 档权限自动评审，评审用当前会话模型；用户要求默认启用；配置项见 config/target-readme.md |
+| oh-my-opencode-slim | `oh-my-opencode-slim` | on | ✅ 3.0.9 加载成功（opencode 2.5.1） |
+| billion-context | `billion-context` | on | ✅ 0.1.219 加载成功（opencode 2.5.1；opencode-native 入口，acp 的 v2 继任者） |
+| opencode-auto-permissions | `opencode-auto-permissions` | on | ✅ npm 注册表件 0.2.16（opencode 2.5.1 实测；零运行时依赖）；ask 档权限自动评审，评审用当前会话模型；用户要求默认启用；配置项见 config/target-readme.md |
 | superpowers | `superpowers@git+…#22f0b463…` | off（只打包） | 技能库；钉 main HEAD SHA（AGENTS.md 维护规则），mutable spec 离线会联网 update 失败 |
-| opencode-litellm | `opencode-litellm@git+…#03c40772…` | off（只打包） | LiteLLM 零配置 provider（自动发现 /v1/models）；npm 名 opencode-plugin-litellm，V2 支持尚未进 npm 发布版，必须走 git 源；钉 main HEAD SHA |
+| opencode-litellm | `opencode-litellm@git+…#614e5b0a…` | off（只打包） | LiteLLM 零配置 provider（自动发现 /v1/models）；npm 名 opencode-plugin-litellm，V2 支持尚未进 npm 发布版，必须走 git 源；钉 main HEAD SHA |
 
 默认启用 = 构建时注入配置模板（`default: "on"`）；只打包 = `seed.sh` 照常种到用户缓存，用户在 config `plugins` 里自行加 spec 即启用（零网络）。
 | opencode-acp | — | — | 已彻底删除（1.18.1 在 2.2.7 与 2.3.0 均加载失败，v1 形状；历史记录见 git log 与 analysis） |
@@ -138,6 +138,7 @@ sudo ./install.sh [--prefix /opt/opencode]     # 管理员侧，默认 /opt/open
 - **首次 CI 绿灯实证（run 43585634372）**：ubuntu runner 全流程（worktree 检出 dev → 构建 → 资产 → 打包 → 离线验收）通过并发布 `bundle-v2.3.0`。
   踩坑记录：workflow 注册需 boolean input 用布尔默认值；runner 预设 XDG_* 必须全程 unset（否则 opencode 读错 config 目录，config provider 永不注册）；
   冷 FS 下插件激活需 provider 就绪轮询。
+- **v2.5.1 同步预检**：npm `@opencode/cli` 2.5.1 + 本包插件版本（slim 3.0.9 / billion-context 0.1.219 / auto-permissions 0.2.16 / litellm 614e5b0）本地实测加载、推理、工具闭环通过；正式门禁仍以 CI verify 为准。build.ts 已适配 upstream 2.5.x 将 ripgrep `VERSION/PLATFORM` 移至 `packages/core/src/ripgrep/release.ts` 的变化。
 - 已知限制：tar.gz 因 MANIFEST `built_at` 与文件 mtime 不做字节级可复现（内容等价；如需可加确定性打包选项）。
 - 维护手册（upstream 同步）：新 tag → `gh workflow run build.yml -f opencode_ref=vX.Y.Z`（默认官方件；需要 patch 时加 `-f build_from_source=true`，非 tag ref 亦然）→ 若 build/verify 因 upstream 行为变化失败，
   按 analysis.md 定位 → 优先找新的 config/env/种子解法 → 确无解时先在本文提案、再考虑引入 patch 机制 → Release。
@@ -165,7 +166,7 @@ sudo ./install.sh [--prefix /opt/opencode]     # 管理员侧，默认 /opt/open
 | D13 | 产物命名带平台：`opencode-v<ver>-onprem-bundle-<platform>.tar.gz|.zip`；管线以 platform 参数化（linux-x64 全量验证；win32-x64 发布标注 unverified） | 用户要求标平台，未来发 win 版；同一 opencode 版本多平台合入同一 Release（assets 追加） |
 | D14 | 二进制默认取官方 release（SHA256SUMS 核对，MANIFEST 记 `binary_source`），自编译降级为 `build_from_source` fallback；非 tag ref（branch/commit）必须走自编译 | 用户确认：零 patch 方针下自编译非必要；官方件变体更全（avx2/baseline、glibc/musl、win 原生件），CI 与上游构建链解耦更稳；官方件已实测通过同套 16 项验收 |
 
-## 11. 离线行为速查（v2.3.0 证据基础）
+## 11. 离线行为速查（v2.5.1 本地预检 + v2.3.0 全量 CI 基线）
 
 | 行为 | 离线表现 | 保障手段 |
 |---|---|---|

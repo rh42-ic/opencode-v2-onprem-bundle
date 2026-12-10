@@ -340,17 +340,25 @@ const ASSETS = path.join(WORK, "assets");
 rmSync(ASSETS, { recursive: true, force: true });
 
 // 3a. ripgrep —— 版本/sha256 取自源码常量（自动跟随 upstream）
+// upstream 2.5.x 起把 VERSION/PLATFORM 从 binary.ts 移到 release.ts（binary.ts 仅 import），
+// 优先读 release.ts，缺失时回退旧布局的 binary.ts。
 const rgFile = PLATFORM === "win32-x64" ? "rg.exe" : "rg";
-const binaryTs = await Bun.file(
-  path.join(SRC, "packages/core/src/ripgrep/binary.ts"),
-).text();
-const RG_VERSION = /VERSION = "([^"]+)"/.exec(binaryTs)?.[1];
-if (!RG_VERSION) throw new Error("ripgrep VERSION not found in binary.ts");
+const rgReleasePath = path.join(SRC, "packages/core/src/ripgrep/release.ts");
+const rgSourcePath = existsSync(rgReleasePath)
+  ? rgReleasePath
+  : path.join(SRC, "packages/core/src/ripgrep/binary.ts");
+const rgSource = await Bun.file(rgSourcePath).text();
+const RG_VERSION = /VERSION = "([^"]+)"/.exec(rgSource)?.[1];
+if (!RG_VERSION)
+  throw new Error(
+    `ripgrep VERSION not found in ${path.basename(rgSourcePath)}`,
+  );
 const rgRow = new RegExp(
   `"${PLATFORM === "win32-x64" ? "x64-win32" : "x64-linux"}"\\s*:\\s*\\{[^}]*?platform:\\s*"([^"]+)"[^}]*?extension:\\s*"([^"]+)"[^}]*?sha256:\\s*"([0-9a-f]{64})"`,
   "s",
-).exec(binaryTs);
-if (!rgRow) throw new Error("ripgrep platform row not found");
+).exec(rgSource);
+if (!rgRow)
+  throw new Error(`ripgrep platform row not found in ${path.basename(rgSourcePath)}`);
 const [, rgTriple, rgExt, rgSha] = rgRow;
 const rgUrl = `https://github.com/BurntSushi/ripgrep/releases/download/${RG_VERSION}/ripgrep-${RG_VERSION}-${rgTriple}.${rgExt}`;
 const rgCache = path.join(DL, path.basename(rgUrl));
