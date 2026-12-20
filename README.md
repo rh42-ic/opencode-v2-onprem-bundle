@@ -9,16 +9,16 @@ GitHub [Releases](../../releases) —— 每个 opencode 上游版本一个 `bun
 
 | 附件                                             | 说明                                                             |
 | ------------------------------------------------ | ---------------------------------------------------------------- |
-| `opencode-vX.Y.Z-onprem-bundle-linux-x64.tar.gz` | Linux x64（glibc/AVX2）                                          |
-| `opencode-vX.Y.Z-onprem-bundle-win32-x64.zip`    | Windows x64 |
+| `opencode-vX.Y.Z-onprem-bundle-linux-x64.tar.xz` | Linux x64（glibc/AVX2）                                          |
+| `opencode-vX.Y.Z-onprem-bundle-win32-x64.7z`    | Windows x64 |
 | `*.sha256`                                       | 对应校验和                                                       |
 
 ## 安装
 
 ```bash
 # Linux
-tar xzf opencode-v*-onprem-bundle-linux-x64.tar.gz
-# Windows：解压 opencode-v*-onprem-bundle-win32-x64.zip
+tar xJf opencode-v*-onprem-bundle-linux-x64.tar.xz
+# Windows：用 7-Zip 解压 opencode-v*-onprem-bundle-win32-x64.7z
 cd opencode-v*-onprem-<platform>
 sudo ./install.sh                 # 只做拷贝，默认 /opt/opencode（--prefix 可改）
 source /opt/opencode/env.sh       # PATH + 离线开关（随包静态文件）

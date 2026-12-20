@@ -36,7 +36,7 @@ bun run scripts/build.ts [--ref <tag|branch|sha>] [--platform linux-x64|win32-x6
                       （源码路径：bun install 校验版本与 packageManager 一致 → bun run script/build.ts 平台目标）
   4. assets           rg / tree-sitter / npm 插件 → <work>/assets/；配置 schema → assets/schema/（§6）
   5. pack             bundle 目录 + config 模板注入 plugins + MANIFEST.json（§5）
-  产物                linux: out/opencode-v<ver>-onprem-bundle-<platform>.tar.gz；win: 同名 .zip（自包含写入器，固定时间戳）
+  产物                linux: out/opencode-v<ver>-onprem-bundle-<platform>.tar.xz（先按 `file` MIME 类型排序再 tar，同类相邻提升 xz 压缩率）；win: 同名 .7z（7z -mx=9 直接压缩，固实块自动按类型排序）
                       + .sha256 + <work>/build.env
                       verify 由 CI 或维护者单独跑：scripts/verify.sh（§8）
 ```
@@ -134,12 +134,12 @@ sudo ./install.sh [--prefix /opt/opencode]     # 管理员侧，默认 /opt/open
 - workflow：`.github/workflows/build.yml`，`workflow_dispatch`（inputs: `opencode_ref`、`platform`（`all`/`linux-x64`/`win32-x64`，默认 `all`）、`skip_verify`、`build_from_source`）；steps = checkout → bun 环境对应源码 packageManager → `bun run scripts/build.ts` → `scripts/verify.sh`（`--skip-verify` 可跳）→ Release（tag `bundle-v<ver>`，notes = 包内文件列表 + 主要程序版本）。多平台用 matrix 展开（`max-parallel: 1`，linux 先跑写入 body）。
 - **脚本极简终态（m01362）**：scripts/ 仅 build.ts（唯一管线入口）+ install.sh + verify.sh；tests/ 仅 mock-llm.py + mock-ollama.py。
 - runner 自带外网（资产下载无需任何出口预设）；verify 用死端口断网仿真。
-- Release：tag 名 `bundle-v<opencode版本>`，附件 = 平台归档（linux `.tar.gz` / win `.zip`，Windows 解压友好）+ `.sha256`；release notes 由 build.ts 生成（`work/release-notes.md`）= 包内文件列表 + 主要程序版本（opencode/rg/bun/插件/tree-sitter）；**body 以 linux 版为主**：linux 轮写入/刷新 body，其他平台轮只上传资产。
+- Release：tag 名 `bundle-v<opencode版本>`，附件 = 平台归档（linux `.tar.xz` / win `.7z`，Windows 7-Zip 直接解压）+ `.sha256`；release notes 由 build.ts 生成（`work/release-notes.md`）= 包内文件列表 + 主要程序版本（opencode/rg/bun/插件/tree-sitter）；**body 以 linux 版为主**：linux 轮写入/刷新 body，其他平台轮只上传资产。
 - **首次 CI 绿灯实证（run 43585634372）**：ubuntu runner 全流程（worktree 检出 dev → 构建 → 资产 → 打包 → 离线验收）通过并发布 `bundle-v2.3.0`。
   踩坑记录：workflow 注册需 boolean input 用布尔默认值；runner 预设 XDG_* 必须全程 unset（否则 opencode 读错 config 目录，config provider 永不注册）；
   冷 FS 下插件激活需 provider 就绪轮询。
 - **v2.5.1 同步预检**：npm `@opencode/cli` 2.5.1 + 本包插件版本（slim 3.0.9 / billion-context 0.1.219 / auto-permissions 0.2.16 / litellm 614e5b0）本地实测加载、推理、工具闭环通过；正式门禁仍以 CI verify 为准。build.ts 已适配 upstream 2.5.x 将 ripgrep `VERSION/PLATFORM` 移至 `packages/core/src/ripgrep/release.ts` 的变化。
-- 已知限制：tar.gz 因 MANIFEST `built_at` 与文件 mtime 不做字节级可复现（内容等价；如需可加确定性打包选项）。
+- 已知限制：归档因 MANIFEST `built_at` 与文件 mtime 不做字节级可复现（内容等价；如需可加确定性打包选项）。
 - 维护手册（upstream 同步）：新 tag → `gh workflow run build.yml -f opencode_ref=vX.Y.Z`（默认官方件；需要 patch 时加 `-f build_from_source=true`，非 tag ref 亦然）→ 若 build/verify 因 upstream 行为变化失败，
   按 analysis.md 定位 → 优先找新的 config/env/种子解法 → 确无解时先在本文提案、再考虑引入 patch 机制 → Release。
 
@@ -163,7 +163,7 @@ sudo ./install.sh [--prefix /opt/opencode]     # 管理员侧，默认 /opt/open
 | D10 | tree-sitter 无 patch：预下载 + 复现缓存命名 per-user 种子 | 缓存命中即零网络（analysis §9）；v1 的 patch 方案不再需要 |
 | D11 | vendored npm 层 + 插件目录；目录以 verify 实际加载为准（仅 oh-my-opencode-slim 通过） | npm 短路语义已验证（analysis §8）；acp/superpowers 实测为 v1 形状插件（2.2.7 与 2.3.0 均加载失败，软 WARN 静默），移入 plugins_unverified 待复查 |
 | D12 | git worktree 构建，不动主工作区 | 用户授权自行判断 |
-| D13 | 产物命名带平台：`opencode-v<ver>-onprem-bundle-<platform>.tar.gz|.zip`；管线以 platform 参数化（linux-x64 全量验证；win32-x64 发布标注 unverified） | 用户要求标平台，未来发 win 版；同一 opencode 版本多平台合入同一 Release（assets 追加） |
+| D13 | 产物命名带平台：`opencode-v<ver>-onprem-bundle-<platform>.tar.xz|.7z`；管线以 platform 参数化（linux-x64 全量验证；win32-x64 发布标注 unverified） | 用户要求标平台，未来发 win 版；同一 opencode 版本多平台合入同一 Release（assets 追加） |
 | D14 | 二进制默认取官方 release（SHA256SUMS 核对，MANIFEST 记 `binary_source`），自编译降级为 `build_from_source` fallback；非 tag ref（branch/commit）必须走自编译 | 用户确认：零 patch 方针下自编译非必要；官方件变体更全（avx2/baseline、glibc/musl、win 原生件），CI 与上游构建链解耦更稳；官方件已实测通过同套 16 项验收 |
 
 ## 11. 离线行为速查（v2.5.1 本地预检 + v2.3.0 全量 CI 基线）
@@ -191,7 +191,7 @@ sudo ./install.sh [--prefix /opt/opencode]     # 管理员侧，默认 /opt/open
 | **维护者本机**（本地调试） | 视本机网络 | 无——需要出口就自己在 shell `export`，管线不感知 | `bun run scripts/build.ts`（可选） |
 
 verify.sh 内部的 死端口断网仿真(127.0.0.1:9) + `NO_PROXY=localhost` + `unset XDG_*` 是**内网仿真的实现**（测试装置），三类角色都无需关心。
-| D15 | win32-x64 归档用 zip（自包含 deflate 写入器，零外部命令、固定时间戳） | 用户：tar.gz 在 Windows 解压困难；CI 与本地均不依赖 zip/7z 工具 |
+| D15 | win32-x64 归档用 7z（`7z a -t7z -mx=9`），linux 用 tar.xz（先 `file` 按 MIME 类型排序提升压缩率） | 用户 m02757：提升压缩率；7-Zip 固实块自动按类型排序；构建机需 `7z`/`xz` 命令（CI 与本地均自带） |
 | D16 | 配置 schema 独立 `schema/` 目录随包（build 时取 opencode.ai/config.json，递归爬取外部 `$ref`（models.dev）改写为本地文件名，`$id` 同步改本地；omo-slim 包内 schema 一并随包），模板/迁移配置 `"$schema": "./schema/config.json"` | 用户：schema 要单独目录、外部引用也要遍历；内网编辑器离线可补全/校验 |
 | D17 | install.sh 极简：只做拷贝（无 --user/--seed/--config）；种子拆到独立 seed.sh；配置不做自动迁移，用户手工复制模板 | 用户 m01833 要求简化 install；自动迁移既可能误伤用户 provider 设置，又引入 jq 依赖 |
 | D18 | rg 只保留一份（PREFIX/bin，经 env.sh 进 PATH），seed.sh 不再拷贝到 ~/.cache/opencode/bin | 用户：rg 与 opencode 同处 bin 已足够，没必要复制到用户 home |

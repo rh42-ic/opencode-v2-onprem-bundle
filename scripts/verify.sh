@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # verify.sh —— bundle 离线验收（模拟内网级别1：死外网 + 全新 HOME + 本地 mock）
-# 用法: verify.sh <bundle-dir|bundle.tar.gz> [--skip-tui]
+# 用法: verify.sh <bundle-dir|bundle.tar.xz|bundle.7z> [--skip-tui]
 set -euo pipefail
-BUNDLE="${1:?usage: verify.sh <bundle-dir|bundle.tar.gz> [--skip-tui]}"
+BUNDLE="${1:?usage: verify.sh <bundle-dir|bundle.tar.xz|bundle.7z> [--skip-tui]}"
 SKIP_TUI=0
 [ "${2:-}" = "--skip-tui" ] && SKIP_TUI=1
 
@@ -22,18 +22,18 @@ trap 'kill ${MOCK_PID:-} ${OLLAMA_PID:-} 2>/dev/null || true; sleep 1; [ "$VERIF
 
 if [ -f "$BUNDLE" ]; then
   case "$BUNDLE" in
-    *.zip)
-      # win32-x64 zip：本机不可运行 → 完整性检查后 SKIP（发布标注 unverified）
-      if command -v unzip >/dev/null 2>&1 && ! unzip -tq "$BUNDLE" >/dev/null 2>&1; then
-        echo "[verify] FAIL: zip 完整性检查失败"
+    *.7z)
+      # win32-x64 7z：本机不可运行 → 完整性检查后 SKIP（发布标注 unverified）
+      if command -v 7z >/dev/null 2>&1 && ! 7z t -bd "$BUNDLE" >/dev/null 2>&1; then
+        echo "[verify] FAIL: 7z 完整性检查失败"
         exit 1
       fi
-      echo "[verify] SKIP: win32-x64 zip（完整性检查通过；本机不可运行，发布标注 unverified）"
+      echo "[verify] SKIP: win32-x64 7z（完整性检查通过；本机不可运行，发布标注 unverified）"
       VERIFY_OK=1
       exit 0
       ;;
   esac
-  tar -xzf "$BUNDLE" -C "$TMP"
+  tar -xJf "$BUNDLE" -C "$TMP"
   BUNDLE_DIR="$(echo "$TMP"/opencode-*-onprem*)"
 else
   BUNDLE_DIR="$(cd "$BUNDLE" && pwd)"

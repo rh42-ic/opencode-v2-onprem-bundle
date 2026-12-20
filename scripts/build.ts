@@ -10,15 +10,12 @@ import { createHash } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
-  readFileSync,
   readdirSync,
   renameSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
-import { deflateRawSync } from "node:zlib";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
 const argv = process.argv.slice(2);
@@ -76,87 +73,56 @@ const sha256File = async (file: string) =>
     .update(new Uint8Array(await Bun.file(file).arrayBuffer()))
     .digest("hex");
 
-// 最小 ZIP 写入器（deflate，固定时间戳 → 可复现）—— Windows 资源管理器可直接解压。
-// 不依赖 zip/7z 命令，任何构建机可用。
-const CRC_TABLE = (() => {
-  const t = new Uint32Array(256);
-  for (let n = 0; n < 256; n++) {
-    let c = n;
-    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-    t[n] = c >>> 0;
-  }
-  return t;
-})();
-function crc32(buf: Uint8Array) {
-  let c = 0xffffffff;
-  for (const b of buf) c = CRC_TABLE[(c ^ b) & 0xff] ^ (c >>> 8);
-  return (c ^ 0xffffffff) >>> 0;
-}
-function zipDir(root: string, top: string, out: string) {
-  const files: { name: string; data: Buffer; exec: boolean }[] = [];
+// linux-x64 归档：tar.xz；先按 `file` MIME 类型排序再进 tar，同类文件相邻提升 xz 压缩率。
+// win32-x64 归档：7z 直接压缩（7-Zip 固实块内自动按文件类型排序）。
+async function tarXzSorted(root: string, top: string, out: string) {
+  const dirs: string[] = [top];
+  const files: string[] = [];
   const walk = (rel: string) => {
     for (const d of readdirSync(path.join(root, rel), {
       withFileTypes: true,
     })) {
-      const r = rel ? `${rel}/${d.name}` : d.name;
-      if (d.isDirectory()) walk(r);
-      else if (d.isFile()) {
-        const full = path.join(root, r);
-        files.push({
-          name: r,
-          data: readFileSync(full),
-          exec: (statSync(full).mode & 0o111) !== 0,
-        });
-      }
+      const r = `${rel}/${d.name}`;
+      if (d.isDirectory()) {
+        dirs.push(r);
+        walk(r);
+      } else if (d.isFile()) files.push(r);
     }
   };
   walk(top);
-  const chunks: Buffer[] = [];
-  const central: Buffer[] = [];
-  let offset = 0;
-  for (const f of files) {
-    const nameBuf = Buffer.from(f.name);
-    const data = deflateRawSync(f.data);
-    const crc = crc32(f.data);
-    const local = Buffer.alloc(30);
-    local.writeUInt32LE(0x04034b50, 0);
-    local.writeUInt16LE(20, 4); // version needed
-    local.writeUInt16LE(0x0800, 6); // UTF-8 names
-    local.writeUInt16LE(8, 8); // deflate
-    local.writeUInt16LE(0, 10); // time
-    local.writeUInt16LE(0x0021, 12); // date = 1980-01-01（确定性）
-    local.writeUInt32LE(crc, 14);
-    local.writeUInt32LE(data.length, 18);
-    local.writeUInt32LE(f.data.length, 22);
-    local.writeUInt16LE(nameBuf.length, 26);
-    local.writeUInt16LE(0, 28);
-    chunks.push(local, nameBuf, data);
-
-    const cen = Buffer.alloc(46);
-    cen.writeUInt32LE(0x02014b50, 0);
-    cen.writeUInt16LE(0x031e, 4); // made by: unix
-    cen.writeUInt16LE(20, 6);
-    cen.writeUInt16LE(0x0800, 8);
-    cen.writeUInt16LE(8, 10);
-    cen.writeUInt16LE(0, 12);
-    cen.writeUInt16LE(0x0021, 14);
-    cen.writeUInt32LE(crc, 16);
-    cen.writeUInt32LE(data.length, 20);
-    cen.writeUInt32LE(f.data.length, 24);
-    cen.writeUInt16LE(nameBuf.length, 28);
-    cen.writeUInt32LE(((f.exec ? 0o100755 : 0o100644) << 16) >>> 0, 38);
-    cen.writeUInt32LE(offset, 42);
-    central.push(cen, nameBuf);
-    offset += local.length + nameBuf.length + data.length;
-  }
-  const cd = Buffer.concat(central);
-  const eocd = Buffer.alloc(22);
-  eocd.writeUInt32LE(0x06054b50, 0);
-  eocd.writeUInt16LE(files.length, 8);
-  eocd.writeUInt16LE(files.length, 10);
-  eocd.writeUInt32LE(cd.length, 12);
-  eocd.writeUInt32LE(offset, 16);
-  writeFileSync(out, Buffer.concat([...chunks, cd, eocd]));
+  const byName = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+  files.sort(byName);
+  const absList = path.join(WORK, "tar-file-paths.list");
+  const tarList = path.join(WORK, "tar-files.list");
+  writeFileSync(
+    absList,
+    files.map((f) => path.join(root, f)).join("\n") + "\n",
+  );
+  const types = (await sh(["file", "-b", "--mime-type", "-f", absList]))
+    .trimEnd()
+    .split("\n");
+  if (types.length !== files.length)
+    throw new Error(
+      `file type count mismatch: ${types.length} != ${files.length}`,
+    );
+  const filesByType = files
+    .map((f, i) => ({ f, t: types[i] }))
+    .sort((a, b) => byName(a.t, b.t) || byName(a.f, b.f))
+    .map((e) => e.f);
+  writeFileSync(
+    tarList,
+    [...dirs.sort(byName).map((d) => `${d}/`), ...filesByType].join("\n") +
+      "\n",
+  );
+  await sh([
+    "bash",
+    "-c",
+    'set -e; tar -cf - -C "$1" --no-recursion -T "$2" | xz -9 > "$3"',
+    "tar-xz",
+    root,
+    tarList,
+    out,
+  ]);
 }
 async function findFile(dir: string, name: string) {
   for await (const rel of new Bun.Glob(`**/${name}`).scan({
@@ -358,7 +324,9 @@ const rgRow = new RegExp(
   "s",
 ).exec(rgSource);
 if (!rgRow)
-  throw new Error(`ripgrep platform row not found in ${path.basename(rgSourcePath)}`);
+  throw new Error(
+    `ripgrep platform row not found in ${path.basename(rgSourcePath)}`,
+  );
 const [, rgTriple, rgExt, rgSha] = rgRow;
 const rgUrl = `https://github.com/BurntSushi/ripgrep/releases/download/${RG_VERSION}/ripgrep-${RG_VERSION}-${rgTriple}.${rgExt}`;
 const rgCache = path.join(DL, path.basename(rgUrl));
@@ -934,7 +902,7 @@ if (PLATFORM !== "linux-x64")
 else
   releaseNotes.push(
     "",
-    "其他平台：`win32-x64` 版本以 `.zip` 发布（未在本管线运行验证，unverified）。",
+    "其他平台：`win32-x64` 版本以 `.7z` 发布（未在本管线运行验证，unverified）。",
   );
 writeFileSync(
   path.join(WORK, "release-notes.md"),
@@ -943,15 +911,18 @@ writeFileSync(
 
 const OUT_DIR = path.join(REPO_ROOT, "out");
 mkdirSync(OUT_DIR, { recursive: true });
-// win32-x64 用 zip（Windows 解压 tar.gz 困难）；linux-x64 用 tar.gz
-const EXT = PLATFORM === "win32-x64" ? "zip" : "tar.gz";
+// win32-x64 用 7z（7-Zip 固实块自动按文件类型排序）；linux-x64 用 tar.xz（tarXzSorted 先按 file 类型排序）
+const EXT = PLATFORM === "win32-x64" ? "7z" : "tar.xz";
 const ARCHIVE = path.join(
   OUT_DIR,
   `opencode-v${VERSION}-onprem-bundle-${PLATFORM}.${EXT}`,
 );
 rmSync(ARCHIVE, { force: true });
-if (EXT === "zip") zipDir(path.join(WORK, "bundle"), NAME, ARCHIVE);
-else await sh(["tar", "-czf", ARCHIVE, "-C", path.join(WORK, "bundle"), NAME]);
+if (EXT === "7z")
+  await sh(["7z", "a", "-t7z", "-mx=9", "-y", ARCHIVE, NAME], {
+    cwd: path.join(WORK, "bundle"),
+  });
+else await tarXzSorted(path.join(WORK, "bundle"), NAME, ARCHIVE);
 await Bun.write(
   `${ARCHIVE}.sha256`,
   `${await sha256File(ARCHIVE)}  ${path.basename(ARCHIVE)}\n`,
