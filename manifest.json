@@ -5,17 +5,17 @@
     {
       "spec": "oh-my-opencode-slim",
       "default": "on",
-      "description": "v2 兼容（3.0.9 在 opencode 2.5.1 实测加载/推理/工具闭环通过）；默认启用"
+      "description": "v2 兼容（3.0.10 在 opencode 2.6.7 实测加载/推理/工具闭环通过；engines opencode>=2.6.0）；默认启用"
     },
     {
       "spec": "billion-context",
       "default": "on",
-      "description": "上下文压缩（acp 的 v2 继任者）；实测 0.1.219 在 opencode 2.5.1 加载成功；默认启用"
+      "description": "上下文压缩（acp 的 v2 继任者）；实测 0.1.219 在 opencode 2.6.7 加载成功；默认启用"
     },
     {
       "spec": "opencode-auto-permissions",
       "default": "on",
-      "description": "权限自动评审：allow/deny 规则外的 ask 请求交给评审模型裁决（用户要求默认启用）；npm 注册表件 0.2.16（opencode 2.5.1 实测），零运行时依赖；评审用当前会话模型（可配 model/variant/timeoutMs/sessionApprovals/shadow/debug，见 config/target-readme.md）；配合 permissions 模板的 ask 规则生效"
+      "description": "权限自动评审：allow/deny 规则外的 ask 请求交给评审模型裁决（用户要求默认启用）；npm 注册表件 0.2.16（opencode 2.6.7 实测），零运行时依赖；评审用当前会话模型（可配 model/variant/timeoutMs/sessionApprovals/shadow/debug，见 config/target-readme.md）；配合 permissions 模板的 ask 规则生效"
     },
     {
       "spec": "superpowers@git+https://github.com/obra/superpowers.git#522986dabe61efd8bee711a6ffe30df679cf6195",
@@ -23,9 +23,9 @@
       "description": "技能库；钉 main HEAD SHA（不钉则离线加载走网络 update 而失败）；每次 push 前按 AGENTS.md 检查新版更新"
     },
     {
-      "spec": "opencode-litellm@git+https://github.com/yuseferi/opencode-litellm.git#ee5f3161222928a2c566eb458fc2ddc9d67c12af",
+      "spec": "opencode-litellm@git+https://github.com/yuseferi/opencode-litellm.git#d403bd9a17813269bc986c9f930ec70418db105f",
       "default": "off",
-      "description": "LiteLLM 零配置 provider（自动发现 /v1/models）；npm 名 opencode-plugin-litellm，V2 支持尚未进 npm 发布版，必须走 git 源；只打包不默认启用；钉 main HEAD SHA，每次 push 前按 AGENTS.md 检查新版更新"
+      "description": "LiteLLM 零配置 provider（自动发现 /v1/models）；上游 2.4.0 起仅支持 OpenCode 2（npm 名 opencode-plugin-litellm 已发 2.4.0，本包仍走 git 源钉 main HEAD SHA）；只打包不默认启用；每次 push 前按 AGENTS.md 检查新版更新"
     }
   ],
   "plugins_unverified": []

@@ -472,6 +472,7 @@ const manifest = JSON.parse(
 );
 const npmResults: {
   name: string;
+  dir?: string;
   slug?: string;
   spec: string;
   key: string;
@@ -557,16 +558,15 @@ for (const p of manifest.plugins ?? []) {
         ],
         { cwd: path.join(tmp, "pkg") },
       );
+    // 运行时 Npm.add 先取 `target.name`（npa 解析别名 `alias@git+...` 得到 alias）拼路径
+    // node_modules/<target.name> 做缓存命中判定；目录名必须用 spec 别名 `name`，而非包内
+    // package.json 的真实 name（二者不同如 opencode-litellm → opencode-plugin-litellm）。
     const dest = path.join(ASSETS, "npm", key, "node_modules");
     mkdirSync(dest, { recursive: true });
-    await sh([
-      "cp",
-      "-a",
-      path.join(tmp, "pkg"),
-      path.join(dest, pkgMeta.name),
-    ]); // node_modules 内目录名 = 真实包名（installedName 读 package.json），键才是 slug
+    await sh(["cp", "-a", path.join(tmp, "pkg"), path.join(dest, name)]);
     npmResults.push({
       name: pkgMeta.name,
+      dir: name,
       slug: name,
       spec: p.spec,
       key,
@@ -729,7 +729,14 @@ for (const p of manifest.plugins ?? []) {
   if (
     !r ||
     !existsSync(
-      path.join(ASSETS, "npm", r.key, "node_modules", r.name, "package.json"),
+      path.join(
+        ASSETS,
+        "npm",
+        r.key,
+        "node_modules",
+        r.dir ?? r.name,
+        "package.json",
+      ),
     )
   )
     throw new Error(`plugin not vendored: ${p.spec}`);
